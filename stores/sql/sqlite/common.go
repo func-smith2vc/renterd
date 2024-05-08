@@ -119,7 +119,7 @@ func initSchema(db *sql.DB, identifier string, migrations []migration, logger *z
 }
 
 func performMigration(tx sql.Tx, kind, migration string, logger *zap.SugaredLogger) error {
-	logger.Infof("performing %s igration '%s'", kind, migration)
+	logger.Infof("performing %s migration '%s'", kind, migration)
 	if err := execSQLFile(tx, kind, fmt.Sprintf("migration_%s", migration)); err != nil {
 		return err
 	}
