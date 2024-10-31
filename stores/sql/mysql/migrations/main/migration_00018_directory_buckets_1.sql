@@ -1,4 +1,4 @@
--- scope directories to buckets, note that this migration continues in code to rewire objects to directories
+ALTER TABLE objects DROP FOREIGN KEY fk_objects_db_directory_id;
 DROP TABLE IF EXISTS directories;
 CREATE TABLE `directories` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
