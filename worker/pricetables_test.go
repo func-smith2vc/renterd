@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	rhpv4 "go.sia.tech/core/rhp/v4"
 	"go.sia.tech/renterd/api"
 	"go.sia.tech/renterd/internal/test/mocks"
 )
@@ -17,11 +18,11 @@ func TestPriceTables(t *testing.T) {
 
 	// create host manager & price table
 	hm := newTestHostManager(t)
-	pts := newPriceTables(hm, hs)
+	pts := newPriceTables()
 
 	// create host & contract mock
-	h := hs.AddHost()
-	c := cs.AddContract(h.PublicKey())
+	hostMock := hs.AddHost()
+	c := cs.AddContract(hostMock.PublicKey())
 
 	cm := mocks.NewChain(api.ConsensusState{
 		BlockHeight: 1,
@@ -39,18 +40,22 @@ func TestPriceTables(t *testing.T) {
 	// expire its price table
 	expiredPT := newTestHostPriceTable()
 	expiredPT.Expiry = time.Now()
-	h.UpdatePriceTable(expiredPT)
+	hostMock.UpdatePriceTable(expiredPT)
 
 	// manage the host, make sure fetching the price table blocks
 	fetchPTBlockChan := make(chan struct{})
 	validPT := newTestHostPriceTable()
-	hm.addHost(newTestHostCustom(h, c, func() api.HostPriceTable {
+	h := newTestHostCustom(hostMock, c, func() api.HostPriceTable {
 		<-fetchPTBlockChan
 		return validPT
-	}))
+	}, func() rhpv4.HostPrices {
+		t.Fatal("shouldn't be called")
+		return rhpv4.HostPrices{}
+	})
+	hm.addHost(h)
 
 	// trigger a fetch to make it block
-	go pts.fetch(gCtx, h.PublicKey(), nil)
+	go pts.fetch(gCtx, h, nil)
 	time.Sleep(50 * time.Millisecond)
 
 	// fetch it again but with a canceled context to avoid blocking
@@ -58,14 +63,14 @@ func TestPriceTables(t *testing.T) {
 	// update
 	ctx, cancel := context.WithCancel(gCtx)
 	cancel()
-	_, _, err := pts.fetch(ctx, h.PublicKey(), nil)
+	_, _, err := pts.fetch(ctx, h, nil)
 	if !errors.Is(err, errPriceTableUpdateTimedOut) {
 		t.Fatal("expected errPriceTableUpdateTimedOut, got", err)
 	}
 
 	// unblock and assert we paid for the price table
 	close(fetchPTBlockChan)
-	update, _, err := pts.fetch(gCtx, h.PublicKey(), nil)
+	update, _, err := pts.fetch(gCtx, h, nil)
 	if err != nil {
 		t.Fatal(err)
 	} else if update.UID != validPT.UID {
@@ -75,29 +80,7 @@ func TestPriceTables(t *testing.T) {
 	// refresh the price table on the host, update again, assert we receive the
 	// same price table as it hasn't expired yet
 	h.UpdatePriceTable(newTestHostPriceTable())
-	update, _, err = pts.fetch(gCtx, h.PublicKey(), nil)
-	if err != nil {
-		t.Fatal(err)
-	} else if update.UID != validPT.UID {
-		t.Fatal("price table mismatch")
-	}
-
-	// manually expire the price table
-	pts.priceTables[h.PublicKey()].hpt.Expiry = time.Now()
-
-	// fetch it again and assert we updated the price table
-	update, _, err = pts.fetch(gCtx, h.PublicKey(), nil)
-	if err != nil {
-		t.Fatal(err)
-	} else if update.UID != h.HostPriceTable().UID {
-		t.Fatal("price table mismatch")
-	}
-
-	// refresh the price table on the host and make sure fetching doesn't update
-	// the price table since it's not expired
-	validPT = h.HostPriceTable()
-	h.UpdatePriceTable(newTestHostPriceTable())
-	update, _, err = pts.fetch(gCtx, h.PublicKey(), nil)
+	update, _, err = pts.fetch(gCtx, h, nil)
 	if err != nil {
 		t.Fatal(err)
 	} else if update.UID != validPT.UID {
@@ -107,10 +90,12 @@ func TestPriceTables(t *testing.T) {
 	// increase the current block height to be exactly
 	// 'priceTableBlockHeightLeeway' blocks before the leeway of the gouging
 	// settings
+	h.UpdatePriceTable(newTestHostPriceTable())
+	validPT = h.HostPriceTable()
 	cm.UpdateHeight(validPT.HostBlockHeight + uint64(blockHeightLeeway) - priceTableBlockHeightLeeway)
 
 	// fetch it again and assert we updated the price table
-	update, _, err = pts.fetch(gCtx, h.PublicKey(), nil)
+	update, _, err = pts.fetch(gCtx, h, nil)
 	if err != nil {
 		t.Fatal(err)
 	} else if update.UID != h.HostPriceTable().UID {
