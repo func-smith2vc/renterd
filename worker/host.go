@@ -12,12 +12,13 @@ import (
 	"go.sia.tech/core/types"
 	rhp "go.sia.tech/coreutils/rhp/v4"
 	"go.sia.tech/renterd/api"
+	"go.sia.tech/renterd/internal/accounts"
 	"go.sia.tech/renterd/internal/gouging"
 	"go.sia.tech/renterd/internal/host"
 	"go.sia.tech/renterd/internal/prices"
 	rhp3 "go.sia.tech/renterd/internal/rhp/v3"
 	rhp4 "go.sia.tech/renterd/internal/rhp/v4"
-	"go.sia.tech/renterd/internal/worker"
+	"go.sia.tech/renterd/internal/utils"
 	"go.uber.org/zap"
 )
 
@@ -27,7 +28,7 @@ type (
 		renterKey  types.PrivateKey
 		siamuxAddr string
 
-		acc    *worker.Account
+		acc    *accounts.Account
 		csr    ContractSpendingRecorder
 		pts    *prices.PriceTables
 		rhp3   *rhp3.Client
@@ -36,14 +37,14 @@ type (
 
 	hostDownloadClient struct {
 		hi   api.HostInfo
-		acc  *worker.Account
+		acc  *accounts.Account
 		pts  *prices.PriceTables
 		rhp3 *rhp3.Client
 	}
 
 	hostV2DownloadClient struct {
 		hi   api.HostInfo
-		acc  *worker.Account
+		acc  *accounts.Account
 		pts  *prices.PricesCache
 		rhp4 *rhp4.Client
 	}
@@ -53,7 +54,7 @@ type (
 		hi   api.HostInfo
 		rk   types.PrivateKey
 
-		acc  *worker.Account
+		acc  *accounts.Account
 		csr  ContractSpendingRecorder
 		pts  *prices.PriceTables
 		rhp3 *rhp3.Client
@@ -64,7 +65,7 @@ type (
 		hi   api.HostInfo
 		rk   types.PrivateKey
 
-		acc  *worker.Account
+		acc  *accounts.Account
 		csr  ContractSpendingRecorder
 		pts  *prices.PricesCache
 		rhp4 *rhp4.Client
@@ -305,7 +306,7 @@ func (c *hostUploadClient) UploadSector(ctx context.Context, sectorRoot types.Ha
 		}
 		hpt = pt.HostPriceTable
 
-		gc, err := GougingCheckerFromContext(ctx)
+		gc, err := gouging.CheckerFromContext(ctx)
 		if err != nil {
 			return cost, err
 		}
@@ -343,7 +344,7 @@ func (c *hostV2UploadClient) UploadSector(ctx context.Context, sectorRoot types.
 			return types.ZeroCurrency, err
 		}
 
-		res, err := c.rhp4.WriteSector(ctx, c.hi.PublicKey, c.hi.V2SiamuxAddr(), prices, c.acc.Token(), NewReaderLen(sector[:]), rhpv2.SectorSize, api.BlocksPerDay*3)
+		res, err := c.rhp4.WriteSector(ctx, c.hi.PublicKey, c.hi.V2SiamuxAddr(), prices, c.acc.Token(), utils.NewReaderLen(sector[:]), rhpv2.SectorSize, api.BlocksPerDay*3)
 		if err != nil {
 			return types.ZeroCurrency, fmt.Errorf("failed to write sector: %w", err)
 		}
